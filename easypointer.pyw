@@ -39,11 +39,11 @@ DEFAULTS = {
     "spot": {"on": False, "radius": 180, "dark": 65},
     "cross": {"on": False, "color": "#FF3B6B"},
     "keys": {"on": False, "all": False},
-    "cursor": {"shape": "arrow", "color": "#FF69B4", "size": 32},
+    "cursor": {"shape": "arrow", "color": "#FF69B4", "size": 48},
     "presets": [
-        {"name": "핑크 크게", "shape": "arrow", "color": "#FF69B4", "size": 48},
-        {"name": "빨강 레이저", "shape": "laser", "color": "#FF2D2D", "size": 40},
-        {"name": "파랑 작게", "shape": "arrow", "color": "#2F80FF", "size": 20},
+        {"name": "핑크 크게", "shape": "arrow", "color": "#FF69B4", "size": 96},
+        {"name": "빨강 레이저", "shape": "laser", "color": "#FF2D2D", "size": 64},
+        {"name": "파랑 작게", "shape": "arrow", "color": "#2F80FF", "size": 28},
     ],
     "pen": {"tool": "pen", "color": "#FF3B30", "width": 6},
     "timer_min": 10,
@@ -157,25 +157,31 @@ def win_cursor_scale():
         return 1.0
 
 
-def write_cur(img, hx, hy, path):
-    img = img.convertToFormat(QImage.Format.Format_ARGB32)
-    w, h = img.width(), img.height()
-    raw = bytes(img.constBits())[: w * h * 4]
-    rows = [raw[y * w * 4:(y + 1) * w * 4] for y in range(h)]
-    xor = b"".join(reversed(rows))
-    andmask = bytes(((w + 31) // 32) * 4 * h)
-    bih = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, len(xor) + len(andmask), 0, 0, 0, 0)
-    data = bih + xor + andmask
-    head = struct.pack("<HHH", 0, 2, 1) + struct.pack("<BBBBHHII", w if w < 256 else 0, h if h < 256 else 0,
-                                                     0, 0, int(hx), int(hy), len(data), 22)
-    Path(path).write_bytes(head + data)
+def write_cur(frames, path):
+    """frames = [(QImage, 기준점x, 기준점y), ...] 여러 크기를 한 .cur 파일에 담는다."""
+    datas = []
+    for img, _, _ in frames:
+        img = img.convertToFormat(QImage.Format.Format_ARGB32)
+        w, h = img.width(), img.height()
+        raw = bytes(img.constBits())[: w * h * 4]
+        xor = b"".join(reversed([raw[y * w * 4:(y + 1) * w * 4] for y in range(h)]))
+        andmask = bytes(((w + 31) // 32) * 4 * h)
+        datas.append(struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, len(xor) + len(andmask), 0, 0, 0, 0) + xor + andmask)
+    off = 6 + 16 * len(frames)
+    head = struct.pack("<HHH", 0, 2, len(frames))
+    for (img, hx, hy), d in zip(frames, datas):
+        w = img.width()
+        head += struct.pack("<BBBBHHII", w if w < 256 else 0, w if w < 256 else 0, 0, 0, int(hx), int(hy), len(d), off)
+        off += len(d)
+    Path(path).write_bytes(head + b"".join(datas))
 
 
 def outlined(p, path, color, s):
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(25, 25, 25, 235), s * 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    white = max(s * 1.5, 1.0); dark = white + max(s * 1.1, 1.6)   # 작은 크기에서도 테두리가 보이게 최소 굵기를 둔다
+    p.setPen(QPen(QColor(25, 25, 25, 235), dark, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     p.drawPath(path)
-    p.setPen(QPen(QColor("white"), s * 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.setPen(QPen(QColor("white"), white, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     p.drawPath(path)
     p.fillPath(path, QColor(color))
 
@@ -252,12 +258,16 @@ def apply_cursor(shape, color, size):
     """실행 중에만 유지되는 포인터 교체(끄거나 '원래대로'를 누르면 윈도우 설정값으로 복귀)."""
     restore_cursor()
     CUR_DIR.mkdir(parents=True, exist_ok=True)
+    # 윈도우 접근성 '포인터 크기' 배율(f)만큼 시스템이 포인터를 키워 그린다. 작은 기준 크기(n)로 불러오되
+    # 파일 안에 실제로 보일 크기(n×f)의 그림을 함께 넣어 두면, 시스템이 그 그림을 골라 써서 선명하게 나온다.
+    f = win_cursor_scale()
+    n = max(2, round(size / f)); shown = max(8, min(256, round(n * f)))
     ok = True
     for cid, shp in ((OCR_NORMAL, shape), (OCR_HAND, "hand"), (OCR_IBEAM, "ibeam")):
-        img, hx, hy = draw_cursor(shp, color, size)
+        frames = [draw_cursor(shp, color, px) for px in sorted({max(8, n), shown})]
         path = CUR_DIR / f"{shp}_{cid}.cur"
-        write_cur(img, hx, hy, path)
-        h = user32.LoadImageW(None, str(path), 2, img.width(), img.height(), 0x10)
+        write_cur(frames, path)
+        h = user32.LoadImageW(None, str(path), 2, n, n, 0x10)
         ok = bool(h and user32.SetSystemCursor(h, cid)) and ok
     return ok
 
@@ -947,16 +957,14 @@ class Panel(QWidget):
         self.prev.setStyleSheet("background:#f1f1f4;border-radius:10px;")
         colb = ColorBtn(lambda: ctl.cfg["cursor"]["color"], lambda v: (ctl.set("cursor", "color", v), self.preview_cursor()))
         self.syncers.append(colb.refresh)
-        size = self.slider("cursor", "size", 8, 256)
+        size = self.slider("cursor", "size", 8, 256, "px")
         size.findChild(QSlider).valueChanged.connect(lambda v: self.preview_cursor())
         ap = QPushButton("이 모양으로 바꾸기"); ap.setObjectName("main"); ap.clicked.connect(ctl.apply_cursor_now)
         rs = QPushButton("원래대로 (Ctrl+Alt+0)"); rs.clicked.connect(ctl.restore_cursor_now)
         btns = QHBoxLayout(); btns.addWidget(ap); btns.addWidget(rs)
         self.state = QLabel(); self.state.setObjectName("hint")
-        sc = win_cursor_scale()
-        self.scale_hint = QLabel(f"윈도우 설정의 포인터 크기가 커서 실제로는 약 {sc:.0f}배로 보일 수 있어요. "
-                                 "작게 쓰려면 숫자를 8~20쯤으로 낮추세요.")
-        self.scale_hint.setObjectName("hint"); self.scale_hint.setWordWrap(True); self.scale_hint.setVisible(sc > 1.2)
+        self.scale_hint = QLabel("숫자가 화면에 보이는 실제 크기입니다. 평소 포인터는 30~50쯤이에요.")
+        self.scale_hint.setObjectName("hint"); self.scale_hint.setWordWrap(True)
         pre = QGridLayout(); self.pre_btn = []
         sv_lab = QLabel("지금 설정을 저장 →"); sv_lab.setObjectName("hint"); pre.addWidget(sv_lab, 1, 0, 1, 3)
         svrow = QHBoxLayout()
