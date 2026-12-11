@@ -35,7 +35,7 @@ CUR_DIR = Path(tempfile.gettempdir()) / "easypointer_cursors"
 
 DEFAULTS = {
     "halo": {"on": True, "color": "#FFE000", "size": 90, "opacity": 45},
-    "click": {"on": True, "left": "#FF3B6B", "right": "#2F80FF", "size": 60},
+    "click": {"on": True, "left": "#FF3B6B", "right": "#2F80FF", "size": 60, "style": "ring"},
     "spot": {"on": False, "radius": 180, "dark": 65},
     "cross": {"on": False, "color": "#FF3B6B"},
     "keys": {"on": False, "all": False},
@@ -48,11 +48,13 @@ DEFAULTS = {
     "pen": {"tool": "pen", "color": "#FF3B30", "width": 6},
     "timer_min": 10,
 }
-SHAPES = [("arrow", "화살표"), ("laser", "레이저 점"), ("ring", "동그라미 링"), ("hand", "손가락"), ("cross", "십자")]
+SHAPES = [("arrow", "화살표"), ("laser", "레이저 점"), ("ring", "동그라미 링"), ("hand", "손가락"), ("cross", "십자"),
+          ("panda", "판다"), ("cat", "고양이"), ("dog", "강아지"), ("jindo", "진돗개")]
+ANIMALS = ("panda", "cat", "dog", "jindo")
 TOOLS = [("pen", "펜"), ("hl", "형광펜"), ("line", "선"), ("arrow", "화살표"), ("rect", "네모"),
          ("ellipse", "동그라미"), ("text", "글자"), ("eraser", "지우개")]
 PEN_COLORS = ["#FF3B30", "#FFD60A", "#34C759", "#2F80FF", "#FF69B4", "#FFFFFF", "#1C1C1E"]
-RIPPLE_T = 0.55
+RIPPLE_T = 0.55            # 클릭 표시가 남아 있는 시간(초). 발바닥 도장은 조금 더 길게 보인다
 
 # ───────────────────────── 운영체제별 부분 ─────────────────────────
 OCR_NORMAL, OCR_IBEAM, OCR_HAND = 32512, 32513, 32649
@@ -186,6 +188,88 @@ def outlined(p, path, color, s):
     p.fillPath(path, QColor(color))
 
 
+def draw_animal(p, kind, color, u):
+    """동물 얼굴 포인터. 왼쪽 위 뾰족한 꼭지가 실제로 가리키는 자리다."""
+    ink = QColor(45, 36, 33)
+    pen = QPen(ink, max(u * 0.028, 1.0)); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin); pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    NOPEN = Qt.PenStyle.NoPen
+
+    def ell(cx, cy, rx, ry, fill, line=True, rot=0):
+        p.save(); p.translate(cx * u, cy * u); p.rotate(rot)
+        p.setPen(pen if line else NOPEN); p.setBrush(QColor(fill)); p.drawEllipse(QPointF(0, 0), rx * u, ry * u); p.restore()
+
+    def poly(pts, fill, line=True):
+        p.setPen(pen if line else NOPEN); p.setBrush(QColor(fill))
+        p.drawPolygon(QPolygonF([QPointF(x * u, y * u) for x, y in pts]))
+
+    def eyes(y=0.60, dx=0.13, r=0.034):
+        for sx in (-1, 1):
+            ell(0.59 + sx * dx, y, r, r * 1.2, "#231C1A", False)
+            ell(0.59 + sx * dx + 0.011, y - 0.014, r * 0.36, r * 0.36, "#FFFFFF", False)
+
+    def mouth(y=0.71, w=0.055, tongue=False):
+        if tongue:
+            ell(0.59, y + 0.062, 0.036, 0.046, "#FF7B9C")
+        p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush)
+        for sx in (-1, 0):
+            p.drawArc(QRectF((0.59 + sx * w) * u, (y - 0.035) * u, w * u, 0.07 * u), 180 * 16, 180 * 16)
+
+    def cheeks(y=0.71, dx=0.23):
+        for sx in (-1, 1):
+            ell(0.59 + sx * dx, y, 0.05, 0.032, QColor(255, 120, 150, 120), False)
+
+    poly([(0.03, 0.03), (0.42, 0.15), (0.15, 0.42)], color)          # 가리키는 꼭지
+    if kind == "panda":
+        ell(0.35, 0.36, 0.125, 0.125, "#2B2624"); ell(0.83, 0.36, 0.125, 0.125, "#2B2624")
+        ell(0.59, 0.61, 0.36, 0.33, "#FFFFFF")
+        ell(0.455, 0.60, 0.082, 0.105, "#2B2624", False, 22); ell(0.725, 0.60, 0.082, 0.105, "#2B2624", False, -22)
+        for sx in (-1, 1):
+            ell(0.59 + sx * 0.128, 0.595, 0.034, 0.034, "#FFFFFF", False); ell(0.59 + sx * 0.122, 0.60, 0.018, 0.018, "#1A1514", False)
+        ell(0.59, 0.70, 0.042, 0.028, "#2B2624", False); mouth(0.735); cheeks(0.75, 0.24)
+    elif kind == "cat":
+        fur = "#F9A94A"
+        for sx in (-1, 1):
+            poly([(0.59 + sx * 0.33, 0.52), (0.59 + sx * 0.30, 0.19), (0.59 + sx * 0.08, 0.36)], fur)
+            poly([(0.59 + sx * 0.29, 0.44), (0.59 + sx * 0.275, 0.27), (0.59 + sx * 0.16, 0.37)], "#FFC9D3", False)
+        ell(0.59, 0.62, 0.36, 0.31, fur)
+        p.setPen(QPen(QColor("#D9822B"), max(u * 0.03, 1.0), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for dx in (-0.07, 0, 0.07):
+            p.drawLine(QPointF((0.59 + dx) * u, 0.345 * u), QPointF((0.59 + dx) * u, (0.43 - abs(dx) * 0.4) * u))
+        ell(0.59, 0.73, 0.16, 0.10, "#FFF3E0", False)
+        eyes(0.60, 0.135); ell(0.59, 0.685, 0.028, 0.02, "#FF7B9C", False); mouth(0.72)
+        p.setPen(QPen(ink, max(u * 0.016, 0.8), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for sx in (-1, 1):
+            for dy in (-0.02, 0.035):
+                p.drawLine(QPointF((0.59 + sx * 0.22) * u, 0.72 * u), QPointF((0.59 + sx * 0.39) * u, (0.72 + dy) * u))
+    elif kind == "dog":
+        ell(0.59, 0.61, 0.34, 0.32, "#EFCFA0")
+        ell(0.285, 0.56, 0.10, 0.205, "#8E5C38", True, 14); ell(0.895, 0.56, 0.10, 0.205, "#8E5C38", True, -14)
+        ell(0.70, 0.56, 0.085, 0.10, "#C98F58", False)                   # 눈가 얼룩
+        ell(0.59, 0.735, 0.16, 0.115, "#FFF6E6", False)
+        eyes(0.58, 0.115); mouth(0.725, 0.055, True); ell(0.59, 0.675, 0.048, 0.034, "#231C1A", False); cheeks(0.72, 0.25)
+    else:  # jindo
+        fur = "#F0B45E"
+        for sx in (-1, 1):
+            poly([(0.59 + sx * 0.31, 0.50), (0.59 + sx * 0.235, 0.15), (0.59 + sx * 0.06, 0.37)], fur)
+            poly([(0.59 + sx * 0.265, 0.42), (0.59 + sx * 0.225, 0.25), (0.59 + sx * 0.13, 0.37)], "#FFE6C7", False)
+        ell(0.59, 0.61, 0.34, 0.315, fur)
+        ell(0.59, 0.745, 0.215, 0.15, "#FFFFFF", False); ell(0.43, 0.70, 0.11, 0.10, "#FFFFFF", False); ell(0.75, 0.70, 0.11, 0.10, "#FFFFFF", False)
+        p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush); p.drawEllipse(QPointF(0.59 * u, 0.61 * u), 0.34 * u, 0.315 * u)
+        for sx in (-1, 1):
+            ell(0.59 + sx * 0.12, 0.50, 0.03, 0.02, "#FFF3DC", False)       # 눈썹 점
+        eyes(0.59, 0.12, 0.03); mouth(0.735, 0.055, True); ell(0.59, 0.685, 0.045, 0.032, "#231C1A", False)
+
+
+def draw_paw(p, x, y, r, color, angle=0.0):
+    """발바닥 도장(클릭 효과)."""
+    p.save(); p.translate(x, y); p.rotate(angle)
+    p.setPen(Qt.PenStyle.NoPen); p.setBrush(color)
+    p.drawEllipse(QPointF(0, 0.28 * r), 0.56 * r, 0.44 * r)
+    for tx, ty, tr in ((-0.62, -0.20, 0.20), (-0.24, -0.60, 0.22), (0.24, -0.60, 0.22), (0.62, -0.20, 0.20)):
+        p.drawEllipse(QPointF(tx * r, ty * r), tr * r, tr * r * 1.15)
+    p.restore()
+
+
 def draw_cursor(shape, color, size):
     """포인터 그림을 그려 (QImage, 기준점x, 기준점y)로 돌려준다."""
     size = max(8, min(256, int(size)))
@@ -243,6 +327,9 @@ def draw_cursor(shape, color, size):
             p.drawEllipse(QPointF(c, c), r, r)
         p.setPen(QPen(QColor("white"), size * 0.02)); p.setBrush(col)
         p.drawEllipse(QPointF(c, c), size * 0.06, size * 0.06)
+    elif shape in ANIMALS:
+        draw_animal(p, shape, col, size)
+        hx = hy = 0.03 * size
     else:  # cross
         s = size / 22.0
         path = QPainterPath()
@@ -383,6 +470,10 @@ class Follow(QWidget):
             a = max(0.0, min(1.0, (now - t0) / RIPPLE_T)); ease = 1 - (1 - a) ** 3
             col = QColor(c["click"]["left" if btn == "L" else "right"])
             x = R + gx - ctl.pos.x(); y = R + gy - ctl.pos.y()
+            if c["click"].get("style") == "paw":
+                col.setAlpha(int(230 * (1 - a) ** 0.7))
+                draw_paw(p, x, y, S * (0.42 + 0.14 * ease), col, ((int(t0 * 1000) % 50) - 25))
+                continue
             fill = QColor(col); fill.setAlpha(int(70 * (1 - a)))
             col.setAlpha(int(235 * (1 - a)))
             p.setPen(QPen(col, 1.5 + 4 * (1 - a))); p.setBrush(fill)
@@ -993,8 +1084,13 @@ class Panel(QWidget):
             ("크기", self.slider("halo", "size", 30, 300)), ("진하기", self.slider("halo", "opacity", 10, 90, "%"))])
 
     def box_click(self):
+        style = QComboBox(); style.addItem("퍼지는 원", "ring"); style.addItem("발바닥 도장", "paw")
+        style.currentIndexChanged.connect(lambda i: self.ctl.set("click", "style", style.itemData(i)))
+        self.syncers.append(lambda: (style.blockSignals(True),
+                                     style.setCurrentIndex(max(0, style.findData(self.ctl.cfg["click"].get("style", "ring")))),
+                                     style.blockSignals(False)))
         return self.form(QGroupBox("클릭 표시"), [
-            (self.check("켜기 (Ctrl+Alt+C)", "click"),), ("왼쪽 클릭 색", self.color("click", "left")),
+            (self.check("켜기 (Ctrl+Alt+C)", "click"),), ("모양", style), ("왼쪽 클릭 색", self.color("click", "left")),
             ("오른쪽 클릭 색", self.color("click", "right")), ("퍼지는 크기", self.slider("click", "size", 25, 150))])
 
     def box_spot(self):
